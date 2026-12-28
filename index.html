@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="th">
+<head><meta charset="utf-8"><title>Character Sheet</title><link rel="stylesheet" href="style.css"></head>
+<body>
+<main>
+  <label for="url">ลิงก์ Google Sheet ของตัวละคร</label>
+  <input id="url" type="url" placeholder="https://docs.google.com/spreadsheets/d/...">
+  <button id="open" disabled>เปิด Character Sheet</button>
+  <details>
+    <summary>ตั้งค่าช่องในชีต (เช่น C6)</summary>
+    <div class="grid" id="cells"></div>
+  </details>
+  <button id="read" disabled>อ่านข้อมูลจากชีต</button>
+  <dl id="info"></dl>
+  <button id="apply" disabled>ใส่ HP/AC ให้ token ที่เลือก</button>
+  <p id="msg" role="status">กำลังเชื่อมต่อ Owlbear…</p>
+</main>
+<script type="module">
+  import OBR, { buildLabel } from "https://esm.sh/@owlbear-rodeo/sdk@3.1.0";
+  import { FIELDS, loadCharacter } from "./data.js";
+
+  const input = document.getElementById("url");
+  const button = document.getElementById("open");
+  const msg = document.getElementById("msg");
+  const KEY = "dnd-sheet-url"; // เก็บแยกในเบราว์เซอร์ของผู้เล่นแต่ละคน
+
+  try { input.value = localStorage.getItem(KEY) || ""; } catch {}
+
+  const $ = id => document.getElementById(id);
+  const TAG = "dnd-sheet/stats";
+  let cells = {};
+  try { cells = JSON.parse(localStorage.getItem("dnd-sheet-cells")) || {}; } catch {}
+
+  for (const [key, label] of Object.entries(FIELDS)) {
+    const name = document.createElement("label");
+    const box = document.createElement("input");
+    name.textContent = label;
+    name.htmlFor = box.id = "cell-" + key;
+    box.value = cells[key] || "";
+    box.oninput = () => {
+      cells[key] = box.value;
+      try { localStorage.setItem("dnd-sheet-cells", JSON.stringify(cells)); } catch {}
+    };
+    $("cells").append(name, box);
+  }
+
+  async function read() {
+    const data = await loadCharacter(input.value.trim(), cells);
+    try { localStorage.setItem(KEY, input.value.trim()); } catch {}
+    $("info").replaceChildren(...Object.entries(FIELDS).flatMap(([key, label]) => {
+      const dt = document.createElement("dt"), dd = document.createElement("dd");
+      dt.textContent = label;
+      dd.textContent = data[key] || "-";
+      return [dt, dd];
+    }));
+    return data;
+  }
+
+  async function run(task) {
+    msg.textContent = "กำลังทำงาน…";
+    try { msg.textContent = (await task()) || ""; }
+    catch (e) { msg.textContent = e.message || "ทำรายการไม่สำเร็จ"; }
+  }
+
+  $("read").onclick = () => run(async () => { await read(); });
+
+  $("apply").onclick = () => run(async () => {
+    const selection = await OBR.player.getSelection();
+    if (selection?.length !== 1) return "เลือก token 1 ตัวก่อน";
+    const [token] = await OBR.scene.items.getItems(selection);
+    const data = await read();
+    if (!data.hp && !data.hpMax && !data.ac) return "ยังไม่พบค่า HP/AC ตรวจช่องที่ตั้งไว้";
+
+    const bounds = await OBR.scene.items.getItemBounds([token.id]);
+    const old = await OBR.scene.items.getItems(i => i.attachedTo === token.id && i.metadata[TAG]);
+    const label = buildLabel()
+      .plainText(`HP ${data.hp || data.hpMax || "-"}/${data.hpMax || "-"}  AC ${data.ac || "-"}`)
+      .position({ x: bounds.center.x, y: bounds.max.y })
+      .pointerDirection("UP")
+      .attachedTo(token.id)
+      .layer("ATTACHMENT")
+      .locked(true)
+      .disableHit(true)
+      .metadata({ [TAG]: true })
+      .build();
+    await OBR.scene.items.addItems([label]);
+    if (old.length) await OBR.scene.items.deleteItems(old.map(i => i.id));
+    return "อัปเดต token แล้ว";
+  });
+
+  OBR.onReady(() => {
+    button.disabled = $("read").disabled = $("apply").disabled = false;
+    msg.textContent = "";
+  });
+
+  button.onclick = async () => {
+    const url = input.value.trim();
+    if (!url.startsWith("https://docs.google.com/spreadsheets/")) {
+      msg.textContent = "กรุณาวางลิงก์ Google Sheet ให้ถูกต้อง";
+      return;
+    }
+    try { localStorage.setItem(KEY, url); }
+    catch { msg.textContent = "เบราว์เซอร์บล็อกการบันทึก กรุณาอนุญาตคุกกี้ของเว็บนี้"; return; }
+
+    const [w, h] = await Promise.all([OBR.viewport.getWidth(), OBR.viewport.getHeight()]);
+    await OBR.popover.open({
+      id: "dnd-sheet/viewer",
+      url: new URL("sheet.html", location.href).pathname,
+      width: Math.min(900, w - 40),
+      height: Math.min(800, h - 100),
+      disableClickAway: true // คลิกแผนที่แล้วชีตไม่ปิด
+    });
+  };
+</script>
+</body>
+</html>

@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="th">
+<head><meta charset="utf-8"><title>Sheet</title><link rel="stylesheet" href="style.css"></head>
+<body class="viewer">
+<div class="bar">
+  <a id="tab" target="_blank" rel="noopener">เปิดในแท็บใหม่</a>
+  <button id="close">ปิด</button>
+</div>
+<iframe id="frame" title="Character Sheet"></iframe>
+<script type="module">
+  import OBR from "https://esm.sh/@owlbear-rodeo/sdk@3.1.0";
+
+  const url = localStorage.getItem("dnd-sheet-url");
+  if (url) {
+    document.getElementById("frame").src = url;
+    document.getElementById("tab").href = url;
+  }
+  OBR.onReady(() => {
+    document.getElementById("close").onclick = () => OBR.popover.close("dnd-sheet/viewer");
+  });
+</script>
+</body>
+</html>
