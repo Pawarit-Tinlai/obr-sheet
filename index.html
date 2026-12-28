@@ -16,7 +16,7 @@
   <p id="msg" role="status">กำลังเชื่อมต่อ Owlbear…</p>
 </main>
 <script type="module">
-  import OBR, { buildLabel } from "https://esm.sh/@owlbear-rodeo/sdk@3.1.0";
+  import OBR from "https://esm.sh/@owlbear-rodeo/sdk@3.1.0";
   import { FIELDS, loadCharacter } from "./data.js";
 
   const input = document.getElementById("url");
@@ -71,19 +71,20 @@
     const data = await read();
     if (!data.hp && !data.hpMax && !data.ac) return "ยังไม่พบค่า HP/AC ตรวจช่องที่ตั้งไว้";
 
-    const bounds = await OBR.scene.items.getItemBounds([token.id]);
+    if (token.type !== "IMAGE") return "เลือก token ที่เป็นรูปภาพ";
+
+    await OBR.scene.items.updateItems([token.id], items => {
+      for (const item of items) {
+        const saved = item.metadata[TAG];
+        const title = data.name || saved?.title || item.text.plainText || item.name;
+        item.metadata[TAG] = { ...data, title, url: input.value.trim() };
+        item.text.type = "PLAIN";
+        item.text.plainText = `${title}\nHP ${data.hp || data.hpMax || "-"}/${data.hpMax || "-"}  AC ${data.ac || "-"}`;
+        item.textItemType = "LABEL";
+      }
+    });
+    // ลบป้ายแยกจากเวอร์ชันก่อน
     const old = await OBR.scene.items.getItems(i => i.attachedTo === token.id && i.metadata[TAG]);
-    const label = buildLabel()
-      .plainText(`HP ${data.hp || data.hpMax || "-"}/${data.hpMax || "-"}  AC ${data.ac || "-"}`)
-      .position({ x: bounds.center.x, y: bounds.max.y })
-      .pointerDirection("UP")
-      .attachedTo(token.id)
-      .layer("ATTACHMENT")
-      .locked(true)
-      .disableHit(true)
-      .metadata({ [TAG]: true })
-      .build();
-    await OBR.scene.items.addItems([label]);
     if (old.length) await OBR.scene.items.deleteItems(old.map(i => i.id));
     return "อัปเดต token แล้ว";
   });
